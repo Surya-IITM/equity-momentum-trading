@@ -1,18 +1,4 @@
-"""
-equity_momentum_trading.py
-
-Systemic Quantitative Equity Trading System
--------------------------------------------
-This script implements a complete end-to-end simulation of a systemic momentum trading strategy on NSE equities.
-It includes:
-1. Synthetic daily NSE Bhavcopy generator (Data Pipeline).
-2. Risk-adjusted momentum feature calculation (Exponential Regression slope * R^2).
-3. Portfolio signal ranking and Volatility-based position sizing (ATR-based).
-4. Backtester with dynamic exit rules (Trailing Stop Loss and Rank-based Exit).
-5. Mock Order Management System (OMS) interacting with a mock Zerodha Kite API.
-
-Author: Surya Prasad
-"""
+"""Systematic equity momentum trading simulation for NSE stocks."""
 
 import numpy as np
 import pandas as pd
@@ -20,18 +6,10 @@ import math
 from scipy.stats import linregress
 from datetime import datetime, timedelta
 
-# Set random seed for reproducibility
 np.random.seed(42)
 
-# ==============================================================================
-# 1. DATA PIPELINE: SYNTHETIC BHAVCOPY GENERATOR
-# ==============================================================================
-
 class NSEDataPipeline:
-    """
-    Simulates downloading and ingesting daily NSE Bhavcopy files.
-    Generates synthetic price data for a stock universe.
-    """
+    """Simulates daily NSE bhavcopy data for a stock universe."""
     def __init__(self, tickers, start_date, num_days=500):
         self.tickers = tickers
         self.start_date = datetime.strptime(start_date, "%Y-%m-%d")
@@ -40,7 +18,7 @@ class NSEDataPipeline:
         self.price_history = self._generate_synthetic_prices()
 
     def _generate_trading_days(self):
-        """Generates list of datetime objects excluding weekends."""
+        """Generates trading days excluding weekends."""
         dates = []
         current = self.start_date
         while len(dates) < self.num_days:
@@ -50,14 +28,9 @@ class NSEDataPipeline:
         return dates
 
     def _generate_synthetic_prices(self):
-        """
-        Simulates geometric Brownian motion for the stocks with varying drifts
-        to create distinct momentum profiles.
-        """
+        """Simulates price paths with different drifts and volatilities."""
         history = {ticker: [] for ticker in self.tickers}
         
-        # Give different drift properties to tickers to simulate real stock behaviors
-        # Some are strong uptrend, some are sideways, some are downtrend
         drifts = {
             "RELIANCE": 0.12, "TCS": 0.08, "INFY": -0.05, "HDFCBANK": 0.15,
             "ICICIBANK": 0.18, "BHARTIAIRTEL": 0.22, "LT": 0.10, "ITC": 0.05,
@@ -70,7 +43,7 @@ class NSEDataPipeline:
             "SBIN": 550.0, "HUL": 2500.0
         }
 
-        dt = 1/252  # Daily steps
+        dt = 1/252
 
         for date in self.dates:
             for ticker in self.tickers:
@@ -78,12 +51,10 @@ class NSEDataPipeline:
                 sigma = volatilities[ticker]
                 price = current_prices[ticker]
                 
-                # Geometric Brownian Motion step
                 shock = np.random.normal(0, 1)
                 price_change_pct = (mu * dt) + (sigma * np.sqrt(dt) * shock)
                 new_price = max(price * (1 + price_change_pct), 1.0)
                 
-                # High, Low, Open, Volume generation
                 daily_range = price * sigma * np.sqrt(dt) * np.random.uniform(0.8, 1.8)
                 o_pct = np.random.uniform(-0.005, 0.005)
                 open_p = price * (1 + o_pct)
@@ -102,7 +73,6 @@ class NSEDataPipeline:
                 })
                 current_prices[ticker] = new_price
         
-        # Format into a dict of DataFrames mapped by date
         bhavcopies = {}
         for i, date in enumerate(self.dates):
             daily_rows = []
@@ -117,20 +87,8 @@ class NSEDataPipeline:
         return self.price_history.get(date, None)
 
 
-# ==============================================================================
-# 2. FEATURE ENGINEERING: RISK-ADJUSTED MOMENTUM
-# ==============================================================================
-
 def compute_risk_adjusted_momentum(prices, window=90):
-    """
-    Computes risk-adjusted momentum score.
-    Method:
-      1. Fit a linear regression to the natural log of prices over the window.
-      2. The momentum coefficient is the annualized slope: exponent(slope * 252) - 1.
-      3. Risk adjustment: Multiply the annualized slope by the coefficient of 
-         determination (R^2) of the regression. This penalizes high volatility 
-         and inconsistent trends.
-    """
+    """Computes a momentum score from log-price trend and fit quality."""
     if len(prices) < window:
         return 0.0
     
@@ -139,13 +97,8 @@ def compute_risk_adjusted_momentum(prices, window=90):
     
     slope, intercept, r_value, p_value, std_err = linregress(x, y)
     
-    # Annualize the slope
     annualized_slope = math.exp(slope * 252) - 1
-    
-    # R-squared value
     r_squared = r_value ** 2
-    
-    # Risk-Adjusted Momentum = Annualized Slope * R-squared
     score = annualized_slope * r_squared
     return score
 
@@ -164,12 +117,8 @@ def compute_atr(df, window=14):
     return atr
 
 
-# ==============================================================================
-# 3. BACKTEST ENGINE & OMS
-# ==============================================================================
-
 class MockKiteConnect:
-    """Mock class mimicking the Zerodha Kite Connect API."""
+    """Mock class for the Zerodha Kite Connect API."""
     def __init__(self):
         self.order_book = []
         self.order_id_counter = 100000
@@ -199,7 +148,7 @@ class OrderManagementSystem:
     """
     def __init__(self, kite_client):
         self.kite = kite_client
-        self.holdings = {}  # {ticker: {"qty": q, "entry_price": p, "max_price": p}}
+        self.holdings = {}
 
     def rebalance(self, target_portfolio, current_prices, cash):
         """
@@ -210,10 +159,8 @@ class OrderManagementSystem:
         orders_placed = []
         portfolio_value = cash + sum(self.holdings[t]["qty"] * current_prices[t] for t in self.holdings)
         
-        # 1. Determine target value per stock
         target_allocations = {t: target_portfolio.get(t, 0.0) * portfolio_value for t in set(self.holdings.keys()) | set(target_portfolio.keys())}
         
-        # 2. Sell first to free up cash
         for ticker, target_value in target_allocations.items():
             current_qty = self.holdings.get(ticker, {}).get("qty", 0)
             current_val = current_qty * current_prices[ticker]
